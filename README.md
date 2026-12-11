@@ -1,43 +1,46 @@
-# MoBa – Digitales Modellbahn-Gesamtsystem (Home Assistant, Pyscript, DCC-EX & ESPHome)
+# MoBa – Digitales Modellbahn-Gesamtsystem
 
-Umfassendes Steuerungs-, Stellwerks-, Licht- und Betriebssystem für eine H0-Modellbahnanlage (Märklin M-Gleis, „2× 1,5 Ebenen“ mit 7 Bahnhofs- und Ebenenbereichen). 
-Die komplette Bedienung erfolgt zu 100 % per Touch & Maus auf Monitor, Tablet und Smartphone – ohne Tastatur.
-
----
-
-## 1. Das Rollenmodell (Betrieb & Architektur)
-
-Die Steuerung folgt strikt den realen Eisenbahn- und Anlagenrollen:
-
-| Rolle | Modul / Arbeitsplatz | Status | Aufgaben & Verantwortung |
-| :--- | :--- | :--- | :--- |
-| **Lokführer (`LF`)** | `Fuehrerstand.py` & `moba_csv.py`<br>*(LF-Büro + 9 Einzel-Führerstände)* | **Aktiv / Fertig** | Steuert Loks individuell über DCC-EX (`CSB1`): Tempo, Richtung, Licht, Bremse, Horn und Telex-Kupplung. Sieht sein Ausfahrsignal, den aktuellen Standort und seinen Zugverband. Stellt keine Weichen. |
-| **Stellwerker (`SW`)** | `stellwerk.py` & `build_from_drawio.py`<br>*(1 Gesamtplan + 4 Unterstellwerke)* | **Aktiv / In Feinschliff** | Herr der Weichen, Signale, Entkuppler und Gleiszonen auf 5× Kincony KC868-A16 (`ESPHome`). Prüft Flankenschutz, schaltet Fahrstraßen (`MoBa_Stellwerk_Fahrstrasse`), zählt Hardware-Impulse (`3 → 2 → 1 → 0`) und überwacht Geisterfahrten (`< 0`). |
-| **Fahrdienstleiter (`FL`)** | `fahrdienstleiter.py`<br>*(Fahrplan-Ansicht & ZF-Start/Ziel)* | **In Planung** | Chef der Stellwerker. Verwaltet den Gesamt-Fahrplan (`Fahrten.csv`, 24-Minuten-Zeitraffer `1:60`) sowie spontane Touch-Wünsche (`Von → Nach` über Zonenfelder), zerlegt Verbindungen in Elementar-Fahrstraßen und übergibt sie nacheinander an den `SW`. |
-| **Rangierer (`RG`)** | `rangierer.py` *(geplant)*<br>*(Rangier- & Abstell-Bf / Entkuppler)* | **In Planung** | Koordiniert Verschubfahrten, Zugbildung, Umsetzen von Loks und gezielte Entkupplungsvorgänge im Rangier- (`RBf`), Abstell- (`ABf`) und Güterbahnhof (`GBf`). |
-| **Gott (`Gott`)** | `gott.py` / WLED & Spots *(geplant)*<br>*(24-Minuten-Zeitraffer-Licht)* | **In Planung** | Steuert Deckenspots, das umlaufende WLED-Schattenfugenband (Sonnenauf- und -untergang, Nachtmodus) sowie die Anlagen- und Gebäudebeleuchtung (`KR1–KR3`) synchron zur Modellbahn-Uhr. |
+Steuerungs-, Stellwerks-, Licht- und Sound-System für eine H0-Anlage
+(Märklin M-Gleis, 2× 1,5 Ebenen, 7 Bereiche).
+Bedienung: 100 % Touch & Maus (Monitor, Tablet, Handy) ohne Tastatur.
 
 ---
 
-## 2. System- & Hardware-Architektur
+## 1. Rollenmodell
 
-* **Zentrale Steuerung:** Home Assistant mit **Pyscript** und automatischer Package-Generierung (`/config/packages/`).
-* **Fahrdienst (Loks):** DCC-EX Zentrale (`CSB1`, 4 Booster-Kreise A–D mit 12 abschaltbaren Gleisgruppen `KA1–KD3`).
-* **Stellwerk & I/O:** 5× **Kincony KC868-A16** (`mb_kc868_gbf`, `zeb`, `rbf`, `hbf`, `sbf`) mit 104 entprellten Eingängen (40 ms, autarke Impulszählung) und 96 Ausgängen (bistabile Weichen/Signale mit 250-ms-Spulenschutz, Entkuppler mit 1,5-s-Langpuls, monostabile Relais).
-* **Zentrales Zeitraffer-System (`1 : 60`):** 1 Modellbahn-Tag (24 h) = 24 Echtzeit-Minuten (`1 Modell-Minute = 1 Echtzeit-Sekunde`).
+* **Lokführer        (`LF` – aktiv):**   `Zug/Fuehrerstand.py`          Steuert Loks über DCC-EX (`CSB1`), sieht Signal & Standort.
+* **Stellwerker      (`SW` – aktiv):**   `Stellwerk/stellwerk.py`       Schaltet Weichen, Signale, Entkuppler & Fahrstraßen.
+* **Fahrdienstleiter (`FL` – Planung):** `Fahrplan/fahrdienstleiter.py` Verwaltet Fahrpläne (`1:60`) und ZF-Start/Ziel-Wünsche.
+* **Rangierer        (`RG` – Planung):** `rangierer.py`                 Steuert Verschub, Lok-Umsetzen und Entkuppler im Betrieb.
+* **DJ               (`DJ` – Planung):** `Licht.py`, `Ton.py`           Steuert Deckenspots, WLED-Schattenfuge, Gebäudelicht und Sound
+
+---
+
+## 2. Technik & Hardware
+
+* **Zentrale:**            Home Assistant + Pyscript (`/config/packages/`)
+* **Fahrdienst:**          DCC-EX (`CSB1`, 4 Booster-Kreise `A–D`)
+* **Stellwerk-IO:**        5× Kincony KC868-A16 (`ESPHome`, 104 In / 96 Out)
+* **Zeitraffer (`1:60`):** 24 h Modellzeit = 24 min Echtzeit
 
 ---
 
 ## 3. Repository-Struktur
 
-* **`docs/`** – Verbindliche System-Dokumentation als Markdown (`01_Anlage_Architektur.md`, `02_Rollenmodell_LF_SW_FL.md`, `03_Handbuch_Stellwerker.md`, `04_ESPHome_Kincony_IO.md`, `05_Stelltisch_Spezifikation.md`).
-* **`gleisplan/`** – `Gleisplan.drawio` (*Single Source of Truth*) und der Generator `build_from_drawio.py` (erzeugt die 5 Plan-SVGs, Signal-/Weichen-/Melder-Grafiken und `gleisplan_dashboard.yaml`).
-* **`pyscript/`** – Python-Module (`stellwerk.py`, `moba_csv.py`, `Fuehrerstand.py`, künftig `fahrdienstleiter.py`, `rangierer.py`, `lichtgott.py`) sowie die CSV-Stammdaten (`Data/`).
-* **`esphome/`** – Haupt-Konfigurationen der 5 Kincony-Boards und die gemeinsamen Baustein-Pakete (`pack/`).
-* **`loks/`** – Führerstands-Grafiken, Lok-Stammdaten und Dashboard-Templates für den Lokführer (`LF`).
+* `_DOCs/`     – System-Doku (`00_KI_Verhalten.md` bis `05_Stelltisch_Spezifikation.md`)
+* `_TOOLS/`    – Hilfsskripte (`inspect_svg.py`)
+* `CSV/`       – Stammdaten (`*.csv`) & Datenloader (`moba_csv.py`)
+* `Fahrplan/`  – Fahrdienstleiter (`FahrtenSelect.py`)
+* `Gleisplan/` – `Gleisplan.drawio` & `build_from_drawio.py`
+* `IO/`        – 5 Board-YAMLs, `pack/*.yaml` & Schaltplan-PDF
+* `Licht/`     – Lichtsteuerung (`Licht LL.yaml`, `MB-Decke.png`)
+* `Sound/`     – Audio-Konzept (`Sound README.txt`)
+* `Stellwerk/` – Stellwerk (`stellwerk.py`, `csb1.py`)
+* `Zug/`       – Lokführer (`Fuehrerstand.py` & Bilder)
 
 ---
 
-## 4. Sicherheits-Hinweis
+## 4. Sicherheit
 
-Sensible Zugangsdaten (`secrets.yaml`), Home-Assistant-Tokens (`.storage/`) sowie generierte Laufzeit- und Cache-Dateien (`stellwerk_state.json`, `gleisplan_dashboard.yaml`, generierte SVGs/PNGs) sind über `.gitignore` strikt vom öffentlichen Repository ausgeschlossen.
+Zugangsdaten (`secrets.yaml`), Tokens (`.storage/`), `_Backup/` sowie
+generierte Laufzeitdateien sind per `.gitignore` ausgeschlossen.
