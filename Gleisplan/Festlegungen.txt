@@ -1,0 +1,62 @@
+
+Stelltisch-Spezifikation (draw.io → Python → Home Assistant)
+
+2. Ebenen-Ordnung (draw.io)
+
+• Statischer Hintergrund (01_ bis 10_ — wird 1:1 ins SVG übernommen):
+	• 01_Tischfelder: Rasterkacheln (20 × 20 pt) und 45°-Eckdreiecke.
+	• 02_Gleise: Geradzahlige Strichstärke in pt (get = see, Python ändert keine Strichstärken).
+	• 03_Beschriftung: Bahnhofsschilder (Hbf, Gbf, ZEb, Brücken-Eb, RBf, ABf, Schatten-Bf), Hinweise und die dauerhaft sichtbaren Weichenzonen-Anker (Bez-Ziffer im TF).
+	• 04_Weichen_Bez: Ausblendbare Weichen-Bezeichner (A, B … zu 14_Weichen).
+	• 05_Signale_Bez: Ausblendbare Signal-Bezeichner (zu 15_Signale).
+	• 06_Entkuppler_Bez: Ausblendbare Entkuppler-Bezeichner (zu 16_Entkuppler).
+	• 07_–10_Reserve_BG: Freie Plätze für spätere Hintergrund-Elemente.
+• Aktive Stelltisch-Elemente (11_ bis 20_ — verknüpft mit HA-Entities & Actions):
+	• 11_UGP_Links: Navigationspfeile (Q<von><nach>), Einfärbung nach bhf.
+	• 12_Melder: Belegtmelder (LB6, RB9 …; Doppel-Melder erhalten eine einzige Hardware-ID in draw.io und werden in Excel beiden Gleisenden zugeordnet).
+	• 13_Zonenfelder: Zugnummern- (G<bhf><Zahl>) und Weichen-Zonenfelder (W<bhf><Zahl>). Zweigeteilt in farbiges Bez-Quadrat (8 × 8 pt, einheitlich ohne Sonderbreite: bei Gleisen z. B. B9, bei Weichenzonen die Ziffer z. B. 1 / 2) + weißes Textfeld; senkrechte ZFs einheitlich um -90° gedreht.
+	• 14_Weichen: SpDrS60-Stellungsmelder (Gerade / Abzweig) direkt im Gleis mit Strichstärke Gleisstärke - 2 pt.
+	• 15_Signale: Nicht-quadratisches Platzhalter-Rechteck in ganzen pt + Richtung in draw.io; Python zeichnet Standfuß hinten und abgerundeten Signalschirm mit zwei Optiken (Rot/Grün) vorne in Fahrtrichtung.
+	• 16_Entkuppler: Längsbalken direkt im Gleis (kürzer als 20 pt) mit Strichstärke Gleisstärke - 2 pt.
+• Meta- & Hilfsebenen (90_ bis 99_ — in Home Assistant unsichtbar):
+	• 97_Zeichnung: Konstruktionshilfen und Notizen beim Zeichnen.
+	• 98_GP_Bereich: Gestrichelte schwarze Rahmen (dotted) für gp_all, gp_beb, gp_hgw, gp_rbf, gp_sbf (U-GP-Rahmen alle mit gleicher Höhe H und 0 bis 10 pt Rand zu den Inseln).
+	• 99_Legende: Gestrichelter Rahmen gp_legende mit den 7 Farbmuster-Rechtecken (bhf="B" bis bhf="Z") und Kopiervorlagen.
+
+3. Einheitliche Strg+M-Attribute (draw.io)
+
+• tooltip: Eindeutige technische ID (LB6, QBH, WBA, SB1, EB1, gp_...; bei Zonenfeldern optional, sonst automatisch = label).
+• bhf: Bahnhofsbuchstabe (B, H, G, R, A, S, Z) als zentrale Farbsteuerung; alle farbabhängigen Formen im Plan bleiben in draw.io rein weiß (#FFFFFF).
+• label: Nur für sichtbaren Text auf dem Objekt (GB9, WB1, Bahnhofsschilder, Bezeichner).
+
+4. Skalierung & Seitenverhältnis (Python → Home Assistant)
+
+• Kiosk-Mode-Ziel: TARGET_RATIO = 2.2 (optimiert für Smartphone im Querformat ohne vertikales Scrollen).
+• Breitenerweiterung: Python übernimmt die vorgegebene Höhe H aus 98_GP_Bereich und erweitert gp_all sowie einheitlich alle 4 U-GPs mittig nach links/rechts auf \(W_{\text{Ziel}} = \max(\text{Inhaltsbreite}, H \times 2{,}2)\) — nur für die viewBox, ohne den Objekt-Filter auf Nachbarinseln auszudehnen.
+
+
+
+1. Einheitlich 2. Stelle = BHF (Q<Nach><Von>) → kein bhf-Attribut mehr in den 10er-Ebenen nötig
+
+Durch die Schreibweise Q + <Nach> + <Von> (z. B. QHB = Link nach H von B) steht der farbgebende Bahnhofscode in allen 10er-Ebenen ausnahmslos an der 2. Stelle:
+• 11_UGP_Links: QHB → 2. Stelle H (Zielfarbe)
+• 12_Melder: LB6 → 2. Stelle B
+• 13_Zonenfelder: GB9, WB1 → 2. Stelle B
+• 14_Weichen: WBA → 2. Stelle B
+• 15_Signale: SB1 → 2. Stelle B
+• 16_Entkuppler: EB1 → 2. Stelle B
+Konsequenz: Du brauchst auf den 10er-Ebenen kein zusätzliches bhf-Attribut mehr pflegen — Python liest den BHF-Buchstaben direkt aus der 2. Stelle von tooltip (bzw. label bei ZFs) und holt die Farbe aus 99_Legende.
+
+2. Zuglauf-Navigation entlang B ↔ H ↔ S ↔ R (automatisch aus Q<Nach><Von>)
+
+Da der Link-Code sowohl den Startbahnhof (<Von>, 3. Stelle) als auch die Fahrtrichtung (<Nach>, 2. Stelle) angibt, berechnet Python die Klick-Aktionen entlang der Zuglauf-Kette B (gp_beb) ↔ H (gp_hgw) ↔ S (gp_sbf) ↔ R (gp_rbf) vollautomatisch:
+
+Link-Code (Q<Nach><Von>)	Standort → Richtung	tap_action (1 Station)	double_tap_action (2 Stationen)	hold_action (3 Stationen / Ende)
+QHB	B → Richtung H-S-R	gp_hgw (H)	gp_sbf (S)	gp_rbf (R)
+QSH	H → Richtung S-R	gp_sbf (S)	gp_rbf (R)	(entfällt)
+QBH	H → Richtung B	gp_beb (B)	(entfällt)	(entfällt)
+QHS	S → Richtung H-B	gp_hgw (H)	gp_beb (B)	(entfällt)
+QRS	S → Richtung R	gp_rbf (R)	(entfällt)	(entfällt)
+QSR	R → Richtung S-H-B	gp_sbf (S)	gp_hgw (H)	gp_beb (B)
+
+(Hinweis: Im Gesamtplan gp_all führt ein einfacher tap auf jeden Link direkt zum Zielbahnhof <Nach> an Stelle 2.)

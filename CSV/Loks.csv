@@ -1,0 +1,10 @@
+ID;Name;M;Länge;Gewicht;Art.Nr.;Farbe;Epoche;Betreiber;Beschreibung / Aufschrift;Wiki;Zeitraum;Motor;HLA;Decode;Telex;Top;Left;Scale;Kraft;Tempo
+46;RE44-10104;2;195;507;M3330;rot;4;SBB;"4-achsige E-Lok mit Aufschrift ""2000""";https://de.wikipedia.org/wiki/SBB_Re_4/4_IV;1987-1992;DCM;60941;;;33%;63%;6.5%;300;180
+03;E03-002;2;230;521;M3053;beige/rot;3;DB;6-achsige E-Lok im TEE Design;https://de.wikipedia.org/wiki/DB-Baureihe_103;1966-1968;LFCM;60944;;;42%;63%;6.5%;315;200
+62;E63-02;2;115;247;M3001;grün;3;DB;3-achsige kleine E-Lok;https://de.wikipedia.org/wiki/DR-Baureihe_E_63;CE800;SFCM;60943;;;;;;175;100
+20;V200-006;2;222;455;M3021;rot;3;DB;"4-achsige Diesel-Lok ""006""";https://de.wikipedia.org/wiki/DB-Baureihe_V_200.0;1957-1959;LFCM;60944;;;;;;235;120
+21;V200-060;2;222;475;M3021;rot;3;DB;"4-achsige Diesel-Lok ""060""";https://de.wikipedia.org/wiki/DB-Baureihe_V_200.0;1970;LFCM;60944;;;;;;235;120
+60;V60-615;2;128;209;M3064;rot;3;DB;3-achsige Diesel-Rangier-Lok ohne Telex;https://de.wikipedia.org/wiki/DB-Baureihe_V_60;1963-1968;SFCM;60943;;;28%;63%;5.5%;160;80
+61;V60-1009;2;128;206;M3065;rot;3;DB;3-achsige Diesel-Rangier-Lok mit Telex;https://de.wikipedia.org/wiki/DB-Baureihe_V_60;1963-1968;SFCM;60943;;X;28%;65%;8.0%;160;80
+41;BR41-334;2;275;533;M3082;schwarz;3;DB;4-achsige Dampf-Lok mit Tender;https://de.wikipedia.org/wiki/DR-Baureihe_41;1978;DCM;60941;;;33%;62%;6.2%;190;90
+81;BR81-004;2;137;394;M3032;schwarz;3;DB;3-achsige Dampf-Lok ohne Tender;https://de.wikipedia.org/wiki/DR-Baureihe_81;1959-1976;SFCM;60943;;;38%;57%;8.0%;140;70

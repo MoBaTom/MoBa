@@ -1,0 +1,69 @@
+
+Gleisplan-Workflow & Spezifikation (Gleisplan.drawio → Home Assistant)
+
+
+1. Grundprinzipien (Single Source of Truth & get = see)
+
+• Eine einzige Quelle: Gleisplan.drawio enthält alle Pläne, Farben, Signalbilder (Base64-PNGs), Rahmen und Elemente.
+• get = see ohne Raten: Python übernimmt das gezeichnete Layout (20 × 20 pt-Tischfeld-Raster, 5 pt-Feinraster) 1:1.
+• Haptik-Grundsatz: Maximal 1 klickbares Element (Tap / Double-Tap / Hold) pro 20 × 20 pt-Tischfeld, mit systemischer 20 × 20 pt-Trefferfläche mittig um den Objektmittelpunkt (kein Rahmen-Ballast in draw.io).
+
+2. Ebenen-Aufbau in Gleisplan.drawio (von unten nach oben)
+
+• 01_Tischfelder: 20 × 20 pt Kacheln + 45°-Dreiecke (#D7D7D7, Rand 0.25 pt).
+• 02_Gleise: Gleise in 6 pt (#0A0A0A) + innenbündige Prellböcke (10 pt breit, 4 pt Strichstärke, 2 pt innenbündig zur TF-Kante).
+• 03_Beschriftung: Bahnhofs-/Insel-Namen (bhf="B/H/G/Z/S/R/A") + starre weiße DKW-Referenzzunge.
+• 04_Weichen_Bez, 05_ Signal_Bez, 06_Entkuppler_Bez, 07_Melder_Bez: 6 × 6 pt-Kästchen mit 6 px-Schrift, bündig in der TF-Ecke (1 pt Lichtspalt zum 6 pt-Gleis), gefärbt über bhf.
+• 10_Fahrstrassen: 2 pt durchgehend Gelb (#FFFF33) mittig im 6 pt-Gleis, gestartet ab Start-Zonenfeld bis mittig unter den Ziel-Melder; jede Linie trägt ihren Fahrstraßen-code (keine eigene Bez-Ebene nötig). Bei UGP-Wechsel geteilt mit demselben code.
+• 11_UGP_Links: Pfeile (code="Q<Ziel><Start>"), eingefärbt in Zielfarbe; Tap = Ziel-UGP, Double-Tap / Hold = Weiterschalten entlang der Zuglauf-Kette B ↔ H ↔ S ↔ R (G & Z → gp_hgw, A → gp_rbf).
+• 13_Zonenfelder: 8 × 40 pt (GB9, WG2 …); links 8 × 8 pt Quadrat in BHF-Farbe mit einstelliger Nummer (9, 6, 2, 6.2 pt), rechts 32 × 8 pt Textfeld (sensor.zone_<id>, Attribut anzeige in 0.88vw für W2>00<W2).
+• 14_Weichen: 4 pt Zungenbreite (4 pt Linie + 4 × 4 pt Endkreis), pro Weiche mit Strg + G gruppiert und code auf der Gruppe:
+	• Aktiv (ON / Abzweig): Gelb (#FFFF33)
+	• Passiv (OFF / Gerade): Dunkelgrau (#3A3A3A) — bei WSH in draw.io umgekehrt gezeichnet; bei DKW 1 starre weiße Referenz (03_Beschriftung) + 2 bewegliche Zungen (14_Weichen).
+• 15_Signale: In 99_Legende beide aufrechten 0°-PNGs (ebene="15", zustand="an" / "aus"); im Plan nur die an-Variante platziert & gedreht (0°/90°/180°/270°), in HA als state_image (switch.<id>).
+• 16_Entkuppler: 3 × 12 pt Balken (code="E..."), Ruhefarbe Weiß (#FFFFFF), aktiv Rot (#FF0000) (script.entkuppler_<id>).
+• 17_Melder (über 14_Weichen): 4 × 4 pt Kreis (code="L/R/X/I..."), Ruhefarbe = BHF-Farbe, belegt = Rot (#FF0000) (sensor.melder_<id>).
+• 98_Plan_Rahmen & 99_Legende: 5 Rahmen (gp_all 720 × 400 pt 1:1 ohne Verbreiterung; gp_beb, gp_hgw, gp_sbf, gp_rbf auf einheitliche Kiosk-Breite skaliert) sowie alle Muster & 7 BHF-Farben.
+
+3. Home Assistant Dashboard & build_from_drawio.py (Level 10)
+
+• Tabs im Header: All, BEb, HBf, SBf, RBf.
+• Top-Buttons: Links oben (2.0%, 3.5%) input_select.gleisplan_modus (Live vs. Check_ID), rechts oben (98.0%, 3.5%) input_boolean.kiosk_mode (mit kiosk_mode:-Steuerblock oben im YAML).
+• Skript-Aufbau & CLI:
+	• 10-zeiliger Header, main() ganz oben, anfällige YAML-/Overlay-Logik ganz hinten, am Ende die Schluss-Quittungsfunktion als Übertragungs-Klammer.
+	• Aufruf: python build_from_drawio.py [--check] [--help] [svg_zielordner] (Default = ., bei ...\www\... landet gleisplan_dashboard.yaml automatisch oberhalb von \www\ in config\).
+• Berichts- & Warnungsformat:
+	• Check-Berichte im Chat: Nr. | Ebene (von / nach) | Label/Code | Koordinate (x, y) | ToDo (ohne interne draw.io-IDs).
+	• py-Warnings im CMD: [Ebene] Label/Code | (x, y) | Meldung (mit Leerzeile nach der Statistik-Zeile).
+
+4. Workflow: Von der Single Source bis ins Home Assistant Dashboard
+
+A. Der Weg von Gleisplan.drawio nach Home Assistant (4 Schritte)
+
+1. Zeichnen & Pflegen (Gleisplan.drawio): Alle Änderungen (Gleise, Weichen, Signale, Melder, Zonenfelder, Fahrstraßen) erfolgen ausschließlich in Gleisplan.drawio.
+2. Schnell-Prüfung ohne Export (--check): Im CMD-Fenster python build_from_drawio.py --check ausführen, um Ebenen, bhf-Farben, IDs und Doppelbelegungen vorab zu prüfen.
+3. SVG-Export aus draw.io (Gleisplan.svg): In draw.io über Datei → Exportieren als → SVG… (Auswahl aus, Transparent ein) die Datei Gleisplan.svg im selben Arbeitsordner speichern.
+4. Generieren & Live-Schalten in Home Assistant:
+	• python build_from_drawio.py \\<HA-IP>\config\www\Gleise ausführen.
+	• Das Skript erzeugt die 5 Plan-SVGs (gp_all.svg, gp_beb.svg, gp_hgw.svg, gp_sbf.svg, gp_rbf.svg) sowie die gedrehten Signal-PNGs (sig_rot_*.png, sig_gruen_*.png) direkt unter www\Gleise\ und legt gleisplan_dashboard.yaml automatisch eine Ebene über \www\ direkt nach config\.
+	• In Home Assistant das Dashboard aktualisieren (im Browser Strg + F5 bzw. in der Companion App nach unten ziehen).
+
+B. CMD-Aufrufe im Arbeitsverzeichnis (C:\Users\thoma\Documents\Modellbahn\Gleisplan)
+
+• Hilfe anzeigen:
+python build_from_drawio.py --help
+• Nur .drawio prüfen (ohne Gleisplan.svg und ohne Dateien zu schreiben):
+python build_from_drawio.py --check
+• Lokaler Testlauf (schreibt alle Dateien ins aktuelle Verzeichnis .):
+python build_from_drawio.py
+• Produktivlauf direkt nach Home Assistant (mit aktueller HA-IP):
+python build_from_drawio.py \\192.168.178.10\config\www\Gleise
+
+C. Architektur von build_from_drawio.py (Level 10 — von stabil nach dynamisch)
+
+• Kopf (10 Kommentarzeilen): Kurzbeschreibung von Aufgabe, CMD-Aufruf und Teile-Gliederung.
+• TEIL 1 (Stabiler Kern): Imports, Konstanten, CLI-Steuerung (--help, --check, Zielpfad-Auflösung \www\), Einstiegsfunktion main() ganz oben sowie der .drawio-XML-Parser.
+• TEIL 2 (Prüf-Logik): Auslesen von 99_Legende & 98_Plan_Rahmen, Regel-Validierung und Ausgabe der einzeiligen CMD-Warnungen ([Ebene] Label/Code | (x, y) | Meldung).
+• TEIL 3 (Grafik-Engine): Entpacken & Drehen der Signal-PNGs (0°/90°/180°/270°), Vektor-Aufbau der Zonenfelder und Farb-/Geometrie-Bereinigung der Plan-SVGs.
+• TEIL 4++ (Änderungsanfälliges Frontend & Schluss-Klammer): Home-Assistant-YAML-Generator (kiosk_mode, button_card_templates, Overlays, Status-Logik) — ganz am Ende abgeschlossen durch print_done_banner() als Übertragungs-Klammer (OK: <N> Dateien in <path> erzeugt).
+• Wartungsregel: Änderungen am Skript erfolgen grundsätzlich nur teileweise (kompletter Austausch von TEIL X), niemals über lose Einzelschnipsel.

@@ -1,0 +1,257 @@
+swipe_nav:
+  wrap: false
+  enable_mouse_swipe: true
+  animate: swipe
+  prevent_default: true
+  swipe_amount: 30
+views:
+  - title: Beleuchtung
+    path: Beleuchtung
+    icon: mdi:lightbulb-group-outline
+    cards:
+      - type: picture-elements
+        image:
+          media_content_id: media-source://media_source/local/MB-Decke.png
+        elements:
+          - type: state-icon
+            style:
+              left: 58%
+              top: 86%
+            entity: light.mb_spots
+            tap_action:
+              action: toggle
+          - type: state-icon
+            style:
+              left: 24%
+              top: 86%
+            entity: light.mb_spot_1
+            tap_action:
+              action: toggle
+          - type: state-icon
+            style:
+              left: 24%
+              top: 54%
+            entity: light.mb_spot_2
+            tap_action:
+              action: toggle
+          - type: state-icon
+            style:
+              left: 24%
+              top: 22%
+            entity: light.mb_spot_3
+            tap_action:
+              action: toggle
+          - type: state-icon
+            style:
+              left: 53%
+              top: 17.5%
+            entity: light.led_strip
+            tap_action:
+              action: toggle
+          - type: state-icon
+            style:
+              left: 70%
+              top: 57%
+            entity: light.mb_spot_5
+            tap_action:
+              action: toggle
+          - type: state-icon
+            title: LED Strip Power
+            entity: light.wled_moba_decke_main
+            icon: mdi:power
+            style:
+              left: 58%
+              top: 95%
+            tap_action:
+              action: toggle
+            hold_action:
+              action: url
+              url_path: http://192.168.178.27/#Colors
+          - type: state-icon
+            title: 24h-Zyklus
+            entity: light.wled_moba_decke
+            style:
+              left: 45%
+              top: 37.5%
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_playlist
+              data:
+                option: M0-24h
+            double_tap_action:
+              action: none
+            icon: mdi:timer-refresh-outline
+          - type: icon
+            title: Morgen
+            entity: light.wled_moba_decke_segment_2
+            icon: mdi:weather-sunset-up
+            style:
+              left: 8%
+              top: 63%
+              color: red
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 7-Morgen
+            double_tap_action:
+              action: toggle
+          - type: icon
+            title: Vormittag
+            entity: light.wled_moba_decke_segment_3
+            icon: mdi:weather-sunny
+            style:
+              left: 8%
+              top: 31%
+              color: orange
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 8-Vormittag
+            double_tap_action:
+              action: toggle
+          - type: icon
+            title: Mittag
+            entity: light.wled_moba_decke_segment_4
+            icon: mdi:weather-sunny
+            style:
+              left: 35%
+              top: 11%
+              color: orange
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 1-Mittag
+            double_tap_action:
+              action: toggle
+          - type: icon
+            title: Nachmittag
+            entity: light.wled_moba_decke_segment_5
+            icon: mdi:weather-sunny
+            style:
+              left: 72%
+              top: 21%
+              color: orange
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 2-Nachmittag
+            double_tap_action:
+              action: toggle
+          - type: icon
+            title: Abend
+            entity: light.wled_moba_decke_segment_6
+            icon: mdi:weather-sunset-down
+            style:
+              left: 83%
+              top: 47%
+              color: red
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 3-Abend
+            double_tap_action:
+              action: toggle
+          - type: icon
+            title: Mitternacht
+            entity: light.wled_moba_decke_segment_1
+            icon: mdi:weather-night
+            style:
+              left: 24%
+              top: 95%
+              color: cyan
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 5-Mitternacht
+            double_tap_action:
+              action: toggle
+          - type: icon
+            title: Gewitter
+            entity: light.wled_moba_decke
+            icon: mdi:weather-lightning
+            style:
+              left: 35%
+              top: 30%
+              color: grey
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 0-Gewitter
+          - type: icon
+            title: Regenbogen
+            entity: light.wled_moba_decke
+            icon: mdi:looks
+            style:
+              left: 35%
+              top: 45%
+              color: purple
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 0-Regenbogen
+          - type: icon
+            title: Nordlichter
+            entity: light.wled_moba_decke
+            icon: mdi:aurora
+            style:
+              left: 55%
+              top: 30%
+              color: green
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 0-Nordlicht
+          - type: icon
+            title: Feuerwerk
+            entity: light.wled_moba_decke
+            icon: mdi:star-shooting-outline
+            style:
+              left: 55%
+              top: 45%
+              color: purple
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.wled_moba_decke_preset
+              data:
+                option: 0-Feuerwerk
+          - type: icon
+            title: frühe Nacht
+            entity: light.wled_moba_decke_segment_7
+            icon: mdi:moon-waning-crescent
+            style:
+              left: 74%
+              top: 67%
+              color: orange
+            tap_action:
+              action: toggle

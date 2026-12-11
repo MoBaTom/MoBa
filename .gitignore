@@ -1,0 +1,37 @@
+# ==============================================================================
+# Sicherheits- & Datenschutz-Ausschluss (NIEMALS oeffentlich hochladen!)
+# ==============================================================================
+secrets.yaml
+**/secrets.yaml
+known_devices.yaml
+ip_bans.yaml
+.storage/
+**/.storage/
+
+# ==============================================================================
+# ESPHome & Python Build-Caches
+# ==============================================================================
+.esphome/
+**/.esphome/
+__pycache__/
+**/__pycache__/
+*.pyc
+
+# ==============================================================================
+# Laufzeit-Zustaende & generierte Dashboard-Ausgaben
+# ==============================================================================
+stellwerk_state.json
+gleisplan_dashboard.yaml
+gp_*.svg
+weiche_*.svg
+sig_*.png
+entk_*.png
+melder_*.png
+
+# ==============================================================================
+# Betriebssystem- & Editor-Reste
+# ==============================================================================
+.DS_Store
+Thumbs.db
+*.bak
+~$*

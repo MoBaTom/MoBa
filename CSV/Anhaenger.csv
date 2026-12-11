@@ -1,0 +1,49 @@
+ID;Name;M;Länge;Gewicht;Art.Nr.;Farbe;Epoche;Betreiber;Beschreibung / Aufschrift
+A1;SNCF-Abteil;0;250;;M4050;silber;3;SNCF;Personenwagen 1.Klasse, SNCF 1027
+A2;SNCF-Abteil;0;250;;M4050;silber;3;SNCF;Personenwagen 1.Klasse, SNCF 1027
+A3;SNCF-Abteil;1;250;;M4050;silber;3;SNCF;Personenwagen 1.Klasse, SNCF 4004
+A4;TEE-Abteil;0;250;;M4089;rot-gelb;3;DB;TEE Abteilwagen mit Schlusslicht
+A5;TEE-Abteil;1;250;;M4089;rot-gelb;3;DB;TEE Abteilwagen mit Schlusslicht
+A6;TEE-Abteil;1;250;;M4059;rot-gelb;3;DB;TEE Abteilwagen mit Schlusslicht
+S1;TEE-Speise;0;250;;M4087;rot-gelb;3;DB;TEE Speisewagen
+S2;TEE-Salon;0;250;;M4056;rot-gelb;3;DB;TEE Salonwagen
+S3;TEE-Bar;0;250;;M4058;rot-gelb;3;DB;TEE Barwagen: Trans Europ Express
+11;SBB-1.Kl.;0;270;;M40266;grau, rot;4;SBB;Personenwagen 1.Klasse
+21;SBB-2.Kl.;0;270;;M40366;grau;4;SBB;Personenwagen 2.Klasse
+22;SBB-2.Kl.;1;270;;M40366;grau;4;SBB;Personenwagen 2.Klasse
+S4;SBB-Speise;0;270;;M40125;Lila;4;SBB;Speisewagen 'Le Buffet Suisse'
+14;D-Zug Gepäck;0;250;;M4026;dunkelgrün;3;DB;D-Zug-Gepäckwagen
+15;D-Zug Speise;0;225;;M4008;dunkelrot;3;DB;Speisewagen DSG 346/2
+16;D-Zug Schürz;0;225;;M4014;dunkelblau;3;DB;Schürzenwagen Deutsche Bundesbahn 346/6
+17;D-Zug Schluß;1;225;;M4007;dunkelgrün;3;DB;Schlusswagen 346/1 BS
+M1;RB-Abteil;0;145;;M4004;dunkelgrün;3;DB;Abteilwagen 2.Klasse B3i 330Stg (Reichsbahn)
+M2;RB-Abteil;0;145;;M4004;dunkelgrün;3;DB;Abteilwagen 2.Klasse B3i 330Stg (Reichsbahn)
+M3;RB-Abteil;0;145;;M4004;dunkelgrün;3;DB;Abteilwagen 2.Klasse B3i 330Stg (Reichsbahn)
+M4;RB-Abteil;0;145;;M4004;dunkelgrün;3;DB;Abteilwagen 2.Klasse B3i 330Stg (Reichsbahn)
+M5;RB-Bremser;1;145;;M4005;dunkelgrün;3;DB;Abteilwagen 2.Klasse B3i 330Stg (Bremserhaus)
+M6;RB-Güter;0;145;;M4003;dunkelgrün;3;DB;Gepäckwagen Pwi 20t
+K1;Reinigung;0;125;;M4501;gelb;3;DB;Schienenreinigungswagen Shell
+K2;Kessel gelb;0;110;;M4502;gelb;3;DB;Kesselwagen Shell
+K3;Kessel gelb;0;110;;M4502;gelb;3;DB;Kesselwagen Shell
+K4;Kessel gelb;0;110;;M4502;gelb;3;DB;Kesselwagen Shell
+K5;Kessel gelb;0;110;;M4502;gelb;3;DB;Kesselwagen Shell
+K6;Kessel rot;1;110;;M4502;rot;3;DB;Kesselwagen Avia
+F1;Flach kurz;0;110;;M4504;rot;3;DB;Niederbordwagen
+F2;Flach kurz;0;110;;M4504;rot;3;DB;Niederbordwagen
+F3;Flach lang;0;195;;M4514;rot, grau;3;DB;Niederbordwagen, 4-achsig
+F4;Flach lang;0;195;;M4514;rot, grau;3;DB;Niederbordwagen, 4-achsig
+G2;Schluß kurz;1;110;;M4506;rot, silber;3;DB;gedeckter Güterwagen mit Schlusslicht
+W1;Kühl kurz;0;110;;M4508;weiß;3;DB;Kühlwagen
+W2;Kühl lang;0;145;;M4620;weiß;3;DB;Kühlwagen
+L1;Kipper / Lore;0;100;;M4513;rot;3;DB;Kippwagen
+T1;Tieflader;0;260;;M4617;schwarz;3;DB;Tieflader-Wagen ohne Trafo
+W3;Schiebedach;0;125;;M4619;rot, silber;3;DB;Schiebedachwagen
+W4;Schiebedach;0;125;;M4619;rot, silber;3;DB;Schiebedachwagen
+W5;Bier Rothaus;0;125;;M4537;weiß, silber;3;DB;Bierwagen 'Rothaus'
+W6;Offen hoch;0;125;;M4623;rot, grau;3;DB;offener fr. Güterwagen
+W7;SBB Güter;0;175;;M4834;silber;4;SBB;Schiebewandwagen SBB 'Für Güter die Bahn'
+W8;SBB Bier;0;175;;M4836;blau, silber;4;SBB;Bierwagen 'Warteck'
+C1;Autozug;0;280;;M4074;grün;3;DB;Autoverladewagen mit 8 PKW
+C2;Autozug;0;280;;M4074;grün;3;DB;Autoverladewagen mit 8 PKW
+C3;Autozug;0;280;;M4074;grün;3;DB;Autoverladewagen mit 8 PKW
+G1;G-Gepäck;1;95;;M4699;grün;2;DB;Gepäckwagen Güterzug
