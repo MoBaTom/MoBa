@@ -1,0 +1,63 @@
+# - https://devices.esphome.io/devices/kincony-kc868-a16/
+# https://www.kincony.com/esp32-s3-16-channel-gpio-module.html
+
+# Schematics:
+# - https://www.kincony.com/download/KC868-A16-schematic.pdf
+
+esphome:
+  name: mb_kc868_hbf
+  friendly_name: HBf    # Hauptbahnhof
+  area: Gleise
+
+packages:
+# Einmalig für alle Module gleich: HT-Outputs (Weichenwechsler) und andere ESP config Daten
+  Uni01: !include {file: pack/kc868_uni.yaml, vars: { IP: "192.168.178.42" }}
+  
+# Setup 24 Meldungen zerteilt in Dauer und Zähler (decrement) und für HA freigegeben
+  Inp01: !include {file: pack/kc868_inp.yaml, vars: { nr: "01", Name: "RG7", pin: 0, hub: "inputs_1_8" }}
+  Inp02: !include {file: pack/kc868_inp.yaml, vars: { nr: "02", Name: "XG1", pin: 1, hub: "inputs_1_8" }}
+  Inp03: !include {file: pack/kc868_inp.yaml, vars: { nr: "03", Name: "XH1", pin: 2, hub: "inputs_1_8" }}
+  Inp04: !include {file: pack/kc868_inp.yaml, vars: { nr: "04", Name: "XH2", pin: 3, hub: "inputs_1_8" }}
+  Inp05: !include {file: pack/kc868_inp.yaml, vars: { nr: "05", Name: "XH3", pin: 4, hub: "inputs_1_8" }}
+  Inp06: !include {file: pack/kc868_inp.yaml, vars: { nr: "06", Name: "IH1", pin: 5, hub: "inputs_1_8" }}
+  Inp07: !include {file: pack/kc868_inp.yaml, vars: { nr: "07", Name: "LH1", pin: 6, hub: "inputs_1_8" }}
+  Inp08: !include {file: pack/kc868_inp.yaml, vars: { nr: "08", Name: "RH1", pin: 7, hub: "inputs_1_8" }}
+  
+  Inp09: !include {file: pack/kc868_inp.yaml, vars: { nr: "09", Name: "LH2", pin: 0, hub: "inputs_9_16" }}
+  Inp10: !include {file: pack/kc868_inp.yaml, vars: { nr: "10", Name: "RH2", pin: 1, hub: "inputs_9_16" }}
+  Inp11: !include {file: pack/kc868_inp.yaml, vars: { nr: "11", Name: "LH3", pin: 2, hub: "inputs_9_16" }}
+  Inp12: !include {file: pack/kc868_inp.yaml, vars: { nr: "12", Name: "RH3", pin: 3, hub: "inputs_9_16" }}
+  Inp13: !include {file: pack/kc868_inp.yaml, vars: { nr: "13", Name: "LH4", pin: 4, hub: "inputs_9_16" }}
+  Inp14: !include {file: pack/kc868_inp.yaml, vars: { nr: "14", Name: "RH4", pin: 5, hub: "inputs_9_16" }}
+  Inp15: !include {file: pack/kc868_inp.yaml, vars: { nr: "15", Name: "LH5", pin: 6, hub: "inputs_9_16" }}
+  Inp16: !include {file: pack/kc868_inp.yaml, vars: { nr: "16", Name: "RH5", pin: 7, hub: "inputs_9_16" }}
+
+  Inp17: !include {file: pack/kc868_inp.yaml, vars: { nr: "17", Name: "LZ5", pin: 0, hub: "inputs_17_24" }}
+  Inp18: !include {file: pack/kc868_inp.yaml, vars: { nr: "18", Name: "RB4", pin: 1, hub: "inputs_17_24" }}
+  Inp19: !include {file: pack/kc868_inp.yaml, vars: { nr: "19", Name: "RB5", pin: 2, hub: "inputs_17_24" }}
+  Inp20: !include {file: pack/kc868_inp.yaml, vars: { nr: "20", Name: "LB6", pin: 3, hub: "inputs_17_24" }}
+  Inp21: !include {file: pack/kc868_inp.yaml, vars: { nr: "21", Name: "RB8", pin: 4, hub: "inputs_17_24" }}
+  Inp22: !include {file: pack/kc868_inp.yaml, vars: { nr: "22", Name: "RB9", pin: 5, hub: "inputs_17_24" }}
+  Inp23: !include {file: pack/kc868_inp.yaml, vars: { nr: "23", Name: "NO1", pin: 6, hub: "inputs_17_24" }}
+  Inp24: !include {file: pack/kc868_inp.yaml, vars: { nr: "24", Name: "NO2", pin: 7, hub: "inputs_17_24" }}
+ 
+# Setup 16 Weichen und Signale bistabil (.._out.yaml) bzw. Entkuppler Relais (.._rel.yaml) 
+  Out01: !include {file: pack/kc868_out.yaml, vars: { nr: "01", Name: "WHA", pin: 0, hub: "outputs_1_8" }}
+  Out02: !include {file: pack/kc868_out.yaml, vars: { nr: "02", Name: "WHB", pin: 1, hub: "outputs_1_8" }}
+  Out03: !include {file: pack/kc868_out.yaml, vars: { nr: "03", Name: "WHC", pin: 2, hub: "outputs_1_8" }}
+  Out04: !include {file: pack/kc868_out.yaml, vars: { nr: "04", Name: "WBA", pin: 3, hub: "outputs_1_8" }}
+  Out05: !include {file: pack/kc868_out.yaml, vars: { nr: "05", Name: "WHE", pin: 4, hub: "outputs_1_8" }}
+  Out06: !include {file: pack/kc868_out.yaml, vars: { nr: "06", Name: "WHF", pin: 5, hub: "outputs_1_8" }}
+  Out07: !include {file: pack/kc868_out.yaml, vars: { nr: "07", Name: "WHG", pin: 6, hub: "outputs_1_8" }}
+  Out08: !include {file: pack/kc868_out.yaml, vars: { nr: "08", Name: "WHH", pin: 7, hub: "outputs_1_8" }}
+  
+  Out09: !include {file: pack/kc868_out.yaml, vars: { nr: "09", Name: "SGa", pin: 0, hub: "outputs_9_16" }}
+  Out10: !include {file: pack/kc868_out.yaml, vars: { nr: "10", Name: "SGc", pin: 1, hub: "outputs_9_16" }}
+  Out11: !include {file: pack/kc868_out.yaml, vars: { nr: "11", Name: "SHb", pin: 2, hub: "outputs_9_16" }}
+  Out12: !include {file: pack/kc868_out.yaml, vars: { nr: "12", Name: "SHc", pin: 3, hub: "outputs_9_16" }}
+  Out13: !include {file: pack/kc868_out.yaml, vars: { nr: "13", Name: "SHd", pin: 4, hub: "outputs_9_16" }}
+  Out14: !include {file: pack/kc868_out.yaml, vars: { nr: "14", Name: "SHe", pin: 5, hub: "outputs_9_16" }}
+  Out15: !include {file: pack/kc868_out.yaml, vars: { nr: "15", Name: "SHf", pin: 6, hub: "outputs_9_16" }}
+  Out16: !include {file: pack/kc868_out.yaml, vars: { nr: "16", Name: "SHg", pin: 7, hub: "outputs_9_16" }}
+ 
+

@@ -1,0 +1,128 @@
+#wifi:
+#  ssid: !secret wifi_ssid
+#  password: !secret wifi_password
+
+#network:
+#  priority:
+#    - ethernet
+#    - wifi
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+  - platform: web_server
+
+web_server:
+  port: 80
+  include_internal: true
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+    advanced:
+      minimum_chip_revision: 3.1
+      sram1_as_iram: true
+
+ethernet:
+  type: LAN8720
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  clk:
+    pin: GPIO17
+    mode: CLK_OUT
+  phy_addr: 0
+  manual_ip:
+    static_ip: ${IP}
+    gateway: 192.168.178.1
+    subnet: 255.255.255.0
+    
+logger:
+
+api:
+
+uart:
+  - id: rs485
+    tx_pin: GPIO13
+    rx_pin: GPIO16
+    baud_rate: 9600
+
+i2c:
+  sda: GPIO4
+  scl:
+    number: GPIO5
+    ignore_strapping_warning: true
+
+pcf8574:
+  - id: inputs_1_8
+    address: 0x22
+    pcf8575: false
+    interrupt_pin:
+      number: GPIO15
+      ignore_strapping_warning: true
+
+  - id: inputs_9_16
+    address: 0x21
+    pcf8575: false
+    interrupt_pin:
+      number: GPIO36   
+      
+  - id: inputs_17_24
+    address: 0x23
+    pcf8575: false
+    interrupt_pin: # externes Inputs mit PCF8574T, Interrupt-Pin an HT3 anschließen
+      number: GPIO14
+
+  - id: outputs_1_8
+    address: 0x24
+    pcf8575: false
+
+  - id: outputs_9_16
+    address: 0x25
+    pcf8575: false
+
+  - id: outputs_17_24 # externes Relaisboard mit PCF8574T 
+    address: 0x26
+    pcf8575: false
+
+switch:
+  - platform: gpio
+    name: Abzweig                  # Schaltet die Weiche auf Abbiegen
+    id: ht1
+    pin:
+      number: GPIO32
+    interlock: [ht2]
+    icon: "mdi:arrow-right-top-bold"
+
+  - platform: gpio
+    name: Gerade                   # Schaltet die Weiche auf Geradeaus
+    id: ht2
+    pin:
+      number: GPIO33
+    interlock: [ht1]
+    icon: "mdi:arrow-up-bold"
+ 
+text_sensor:
+  - platform: homeassistant
+    id: weichen_gerade
+    entity_id: input_text.weichen_gerade
+    internal: true   # Muss auf dem ESP-Gerät in HA nicht doppelt auftauchen
+
+  - platform: homeassistant
+    id: weichen_abzweig
+    entity_id: input_text.weichen_abzweig
+    internal: true
+
+binary_sensor:
+  - platform: homeassistant
+    id: weichen_init_sync
+    entity_id: input_boolean.weichen_init_sync
+    internal: true
+    on_state:
+      - if:
+          condition:
+            binary_sensor.is_on: weichen_init_sync
+          then:
+            - switch.turn_on: ht1    # Einmalig GND für Abzweig setzen
+          else:
+            - switch.turn_on: ht2    # Einmalig GND für Gerade setzen

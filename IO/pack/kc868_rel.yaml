@@ -1,0 +1,11 @@
+switch:
+  - platform: gpio
+    name: ${Name}             # Name definition, damit in HA sichtbar
+    id: out${nr}
+    pin:
+      pcf8574: ${hub}
+      number: ${pin | int}
+      mode:
+        output: true
+      inverted: true
+    icon: "mdi:fence"

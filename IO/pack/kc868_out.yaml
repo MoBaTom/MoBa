@@ -1,0 +1,46 @@
+switch:
+  - platform: template            # Status Entity
+    name: ${Name}
+    id: s${nr}
+    icon: "mdi:arrow-decision-outline"
+    optimistic: true              # Sofortige Übertragung
+    restore_mode: RESTORE_DEFAULT_OFF
+
+  - platform: gpio
+#    name: Test${nr}              # Nicht in HA freigegeben, stattdessen "Status Entity"
+    id: out${nr}
+    pin:
+      pcf8574: ${hub}
+      number: ${pin | int}
+      mode: OUTPUT
+      inverted: true
+    on_turn_on:                   # Der Output schaltet zur Spulensicherheit selbst wieder aus
+    - switch.toggle: s${nr}       # Der Status wird in Status Entity angezeigt (siehe unten) 
+    - delay: 250ms                # Einschaltdauer
+    - switch.turn_off: out${nr}
+
+text_sensor:                      # Prüft auf ein Kürzel in den beiden Strings
+  - id: !extend weichen_gerade
+    on_value:
+      then:
+        - lambda: |-              
+            if (x.find("$Name") != std::string::npos && id(s${nr}).state) {id(out${nr}).turn_on(); id(ht2).turn_on();}
+
+  - id: !extend weichen_abzweig
+    on_value:
+      then:
+        - lambda: |-
+            if (x.find("$Name") != std::string::npos && !id(s${nr}).state) { id(out${nr}).turn_on(); id(ht1).turn_on();}
+
+binary_sensor:      # Synchronisiert alle bistabilen Weichen
+  - id: !extend weichen_init_sync
+    on_press:       # Schalter auf EIN -> Ziel: ABZWEIG (s${nr} = ON, ht1)
+      - then:
+          - switch.turn_off: s${nr}   # 1. Status invers auf OFF (Gerade) setzen
+          - delay: !lambda 'return std::stoi("${nr}", nullptr, 10) * 250;'
+          - switch.turn_on: out${nr}  # 3. Spule schaltet & toggelt s${nr} auf ON!
+    on_release:     # Schalter auf AUS -> Ziel: GERADE (s${nr} = OFF, ht2)
+      - then:
+          - switch.turn_on: s${nr}    # 1. Status invers auf ON (Abzweig) setzen
+          - delay: !lambda 'return std::stoi("${nr}", nullptr, 10) * 250;'
+          - switch.turn_on: out${nr}  # 3. Spule schaltet & toggelt s${nr} auf OFF!

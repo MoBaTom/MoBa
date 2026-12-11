@@ -1,0 +1,21 @@
+switch:
+  - platform: gpio
+    name: ${Name}             # Name definition, damit in HA sichtbar
+    id: out${nr}
+    pin:
+      pcf8574: ${hub}
+      number: ${pin | int}
+      mode: OUTPUT
+      inverted: true
+    icon: "mdi:arrow-decision-outline"
+    on_turn_on:
+    - switch.turn_on: ht2     # H-Brücken-Masse immer mit einschalten (auch bei HA-Klick!)
+    - delay: 1500ms           # Lange Puls-Einschaltdauer für Trenner
+    - switch.turn_off: out${nr}
+
+text_sensor:                  # Prüft auf ein Kürzel in den beiden Strings
+  - id: !extend weichen_gerade
+    on_value:
+      then:
+        - lambda: |-
+            if (x.find("$Name") != std::string::npos) { id(out${nr}).turn_on(); }
