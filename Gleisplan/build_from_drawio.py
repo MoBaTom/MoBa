@@ -7,7 +7,8 @@
 #   TEIL 1    : Header, CLI-Argumente, main() & stabiler draw.io-Parser
 #   TEIL 2    : Regel-Validierung & CMD-Warnungsliste ([Ebene] Code | (x,y) | ToDo)
 #   TEIL 3    : Signal-PNG-Extraktion/Drehung & SVG-Bearbeitung
-#   TEIL 4++  : Home Assistant YAML-Builder, Export-Loop & Schluss-Klammer
+#   TEIL 4A   : Home Assistant YAML-Builder
+#   TEIL 4B   : SVG/YAML-Export-Loop & Schluss-Klammer
 #
 # WICHTIGE FARB-REGELN (draw.io -> SVG):
 #   - 14_Weiche: Abzweig (on) MUSS in draw.io GELB (#FFFF00) und Gerade (off)
@@ -35,6 +36,7 @@ SVG_INPUT_FILE = "Gleisplan.svg"
 TARGET_RATIO_UGP = 2.15
 TF_GRID_PT = 20.0
 TOUCH_SIZE_PT = 18.0
+WEICHE_PAD_PT = 2.0
 WEICHE_AKTIV_FARBE = "#FFFF00"
 WEICHE_RUHE_FARBE = "#575D5E"
 ENTKUPPLER_RUHE_FARBE = "#FFFFFF"
@@ -127,7 +129,13 @@ def extract_hex_color(val, fallback="#FFFFFF"):
     if not val or val == "none":
         return fallback
     m = re.search(r"#[0-9a-fA-F]{6}", val)
-    return m.group(0).upper() if m else fallback
+    if m:
+        return m.group(0).upper()
+    m_rgb = re.search(r"rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", val, re.I)
+    if m_rgb:
+        r, g, b = int(m_rgb.group(1)), int(m_rgb.group(2)), int(m_rgb.group(3))
+        return f"#{r:02X}{g:02X}{b:02X}"
+    return fallback
 
 def get_rotation_deg(style_dict):
     if "rotation" in style_dict:
@@ -204,467 +212,300 @@ def parse_drawio(filepath):
         cobj["layer_num"] = m.group(1) if m else ""
 
     return layers, all_cells
+
 # ==============================================================================
 # TEIL 2 / 4: REGEL-VALIDIERUNG & CMD-WARNUNGSLISTE
 # ==============================================================================
 def extract_data_png(style_dict):
     img_val = style_dict.get("image", "")
-    if "data:image/png," in img_val:
-        b64 = img_val.split("data:image/png,", 1)[1].split(";", 1)[0]
-        try:
-            return base64.b64decode(b64)
-        except Exception:
-            return None
-    return None
+    if "base64," in img_val:
+        return base64.b64decode(img_val.split("base64,", 1)[1])
+    return b""
 
-def is_top_level_in_layer(c, all_cells):
-    p = all_cells.get(c["parent"])
-    return p is None or p["layer_num"] != c["layer_num"]
+def is_top_level_in_layer(cobj, all_cells):
+    p = all_cells.get(cobj["parent"])
+    return not p or p["layer_id"] != cobj["layer_id"]
 
-def get_effective_code(c):
-    """Liefert den code der Zelle oder (bei Weichen-Gruppen) aus dem opacity=0 Kind."""
-    if c["code"]:
-        return c["code"]
-    for ch in c.get("children", []):
+def get_effective_code(cobj):
+    if cobj["code"]:
+        return cobj["code"]
+    for ch in cobj["children"]:
         if ch["code"]:
             return ch["code"]
-    return c["label"]
+    if cobj["layer_num"] == "13" and cobj["label"]:
+        return cobj["label"]
+    return ""
 
-def get_cell_center(c):
-    if c["is_vertex"] and c["w"] != 0 and c["h"] != 0:
-        return (c["x"] + c["w"] / 2.0, c["y"] + c["h"] / 2.0)
-    if c["points"]:
-        xs = [p[0] for p in c["points"]]
-        ys = [p[1] for p in c["points"]]
-        return ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0)
-    return (c["x"], c["y"])
+def get_element_bbox(cobj):
+    xs, ys = [], []
+    def collect(c, ox=0.0, oy=0.0):
+        ax, ay = ox + c["x"], oy + c["y"]
+        if c["is_edge"] and c["points"]:
+            for px, py in c["points"]:
+                xs.append(ox + px)
+                ys.append(oy + py)
+        elif c["w"] > 0 or c["h"] > 0:
+            xs.extend([ax, ax + c["w"]])
+            ys.extend([ay, ay + c["h"]])
+        for ch in c["children"]:
+            collect(ch, ax, ay)
+    collect(cobj)
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else (cobj["x"], cobj["y"], cobj["x"], cobj["y"])
 
-def snap_to_tf_center(x, y):
-    """Stufe 1: Rastet einen Punkt exakt auf die Mitte seines 20x20-Tischfeldes ein."""
-    tf_x = (int(x // TF_GRID_PT) * TF_GRID_PT) + TF_GRID_PT / 2.0
-    tf_y = (int(y // TF_GRID_PT) * TF_GRID_PT) + TF_GRID_PT / 2.0
-    return (tf_x, tf_y)
+def snap_to_tf_center(cx, cy):
+    tx = int(cx // TF_GRID_PT) * TF_GRID_PT + (TF_GRID_PT / 2.0)
+    ty = int(cy // TF_GRID_PT) * TF_GRID_PT + (TF_GRID_PT / 2.0)
+    return tx, ty
+
+def collect_descendant_ids(cobj):
+    ids = {cobj["id"]}
+    for ch in cobj["children"]:
+        ids.update(collect_descendant_ids(ch))
+    return ids
 
 def analyze_and_validate(layers, all_cells):
-    warnings, bhf_colors, sig_imgs, gp_frames = [], {}, {}, {}
+    bhf_colors = {}
+    sig_imgs = {"aus": b"", "an": b""}
+    gp_frames = {}
+    layer_elements = {k: [] for k in ("10", "11", "13", "14", "15", "16", "17")}
+    warnings = []
 
-    # 1) 99_Legende & 98_Gleisplan auslesen
     for c in all_cells.values():
-        cx, cy = get_cell_center(c)
         if c["layer_num"] == "99":
             if c["ebene_attr"] == "03" and c["bhf"]:
-                bhf_colors[c["bhf"]] = extract_hex_color(c["style"].get("fillColor"), "#FFFFFF")
-            elif c["ebene_attr"] == "15" and c["zustand"] in ("an", "on", "aus", "off"):
+                bhf_colors[c["bhf"]] = extract_hex_color(c["style"].get("fillColor", "#FFFFFF"))
+            elif c["ebene_attr"] == "15" and c["zustand"] in ("aus", "an"):
                 png_bytes = extract_data_png(c["style"])
                 if png_bytes:
-                    key = "on" if c["zustand"] in ("an", "on") else "off"
-                    sig_imgs[key] = png_bytes
-            elif is_top_level_in_layer(c, all_cells) and not c["ebene_attr"]:
-                has_code = bool(c["code"] or any(ch["code"] for ch in c.get("children", [])))
-                if has_code or (c["bhf"] and c["y"] > 150):
-                    warnings.append(f"[99_Legende] {get_effective_code(c)} | ({cx:.0f}, {cy:.0f}) | Liegt ohne 'ebene' auf 99_Legende.")
+                    sig_imgs[c["zustand"]] = png_bytes
+        elif c["layer_num"] == "98" and c["code"].startswith("gp_"):
+            gp_frames[c["code"]] = (c["x"], c["y"], c["w"], c["h"])
 
-        elif c["layer_num"] == "98" and c["is_vertex"]:
-            name = get_effective_code(c)
-            if name.startswith("gp_"):
-                gp_frames[name] = (c["x"], c["y"], c["w"], c["h"])
-            else:
-                warnings.append(f"[98_Gleisplan] {name or '(unbenannt)'} | ({cx:.0f}, {cy:.0f}) | Code muss mit 'gp_' beginnen.")
-
-    for req in ("gp_all", "gp_beb", "gp_hgw", "gp_sbf", "gp_rbf"):
-        if req not in gp_frames:
-            warnings.append(f"[98_Gleisplan] {req} | (0, 0) | Pflicht-Rahmen '{req}' fehlt.")
-
-    for z_req in ("on", "off"):
-        if z_req not in sig_imgs:
-            warnings.append(f"[99_Legende] Signalmuster | (0, 0) | Vorlage mit ebene='15' und zustand='{'an' if z_req == 'on' else 'aus'}' fehlt.")
-
-    # 2) Top-Level-Elemente pro Plan-Ebene sammeln
-    layer_elements = {f"{i:02d}": [] for i in range(1, 21)}
     for c in all_cells.values():
         lnum = c["layer_num"]
         if lnum in layer_elements and is_top_level_in_layer(c, all_cells):
             layer_elements[lnum].append(c)
 
-    # 3) Aktive 10er-Ebenen (10..17) pruefen
     expected_prefix = {
         "10": ("DF", "Fahrstrasse (Dmm / FS)"),
         "11": ("Q", "UGP-Link (Qbb)"),
         "13": ("GW", "Zonenfeld (Gb0 / Wb0)"),
-        "14": ("W", "Weiche (Wba)"),
+        "14": ("WX", "Weiche (Wba / DKW-Partner Xba)"),
         "15": ("S", "Signal (Sba)"),
         "16": ("E", "Entkuppler (Eb0)"),
         "17": ("LRXI", "Melder (yb0)"),
     }
 
     seen_unique_codes = {}
-    clickable_points = []
+    touch_slots = {}
 
     for lnum, (prefixes, desc) in expected_prefix.items():
-        items = layer_elements[lnum]
-        size_counter = Counter()
-        for c in items:
-            cx, cy = get_cell_center(c)
+        for c in layer_elements[lnum]:
+            x1, y1, x2, y2 = get_element_bbox(c)
+            cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
             ident = get_effective_code(c)
+
             if not ident:
-                warnings.append(f"[{c['layer_name']}] (ohne Code) | ({cx:.0f}, {cy:.0f}) | Objekt ohne code/label.")
+                warnings.append(f"[{c['layer_name']}] (ohne Code) | ({cx:.0f}, {cy:.0f}) | Code-Attribut ergaenzen ({desc}).")
                 continue
 
-            if len(ident) in (0, 1, 2) or ident[0] not in prefixes:
-                warnings.append(f"[{c['layer_name']}] {ident} | ({cx:.0f}, {cy:.0f}) | ID passt nicht zu {desc}.")
+            if ident[0] not in prefixes:
+                warnings.append(f"[{c['layer_name']}] {ident} | ({cx:.0f}, {cy:.0f}) | Falscher Prefix '{ident[0]}' (erwartet {prefixes}) oder falsche Ebene.")
 
-            if lnum != "10" and bhf_colors and len(ident) not in (0, 1) and ident[1] not in bhf_colors:
-                warnings.append(f"[{c['layer_name']}] {ident} | ({cx:.0f}, {cy:.0f}) | Unbekannter BHF '{ident[1]}' an 2. Stelle.")
-
-            # Doppelte Codes pruefen (ausser 10_Fahrstrasse & 11_GP_Link, die geteilt/doppelt sein duerfen)
             if lnum in ("13", "14", "15", "16", "17"):
                 key = (lnum, ident)
                 if key in seen_unique_codes:
-                    px, py = seen_unique_codes[key]
-                    warnings.append(f"[{c['layer_name']}] {ident} | ({cx:.0f}, {cy:.0f}) | Doppelter Code (bereits bei ({px:.0f}, {py:.0f})).")
+                    ox, oy = seen_unique_codes[key]
+                    warnings.append(f"[{c['layer_name']}] {ident} | ({cx:.0f}, {cy:.0f}) | Doppelter Code auf Ebene (bereits bei ({ox:.0f}, {oy:.0f})).")
                 else:
                     seen_unique_codes[key] = (cx, cy)
 
-            # Klickbare Elemente fuer TF-Kollisionspruefung sammeln
             if lnum in ("11", "14", "15", "16"):
-                tf_x, tf_y = snap_to_tf_center(cx, cy)
-                clickable_points.append((c["layer_name"], ident, tf_x, tf_y))
+                tf_key = snap_to_tf_center(cx, cy)
+                touch_slots.setdefault(tf_key, []).append((c["layer_name"], ident))
 
-            if c["is_vertex"] and c["w"] != 0 and c["h"] != 0 and "group" not in c["style"]:
-                size_counter[(round(min(c["w"], c["h"]), 1), round(max(c["w"], c["h"]), 1))] += 1
-            elif c["is_edge"]:
-                size_counter[("edge", c["style"].get("strokeWidth", "?"))] += 1
+    for (lnum, ident), (cx, cy) in seen_unique_codes.items():
+        if lnum == "14" and ident.startswith("X"):
+            partner_w = "W" + ident[1:]
+            if ("14", partner_w) not in seen_unique_codes:
+                warnings.append(f"[14_Weiche] {ident} | ({cx:.0f}, {cy:.0f}) | DKW-Gegenstueck '{partner_w}' fehlt.")
 
-        if len(size_counter) not in (0, 1):
-            dominant, _ = size_counter.most_common(1)[0]
-            for c in items:
-                if "group" in c["style"]:
-                    continue
-                cx, cy = get_cell_center(c)
-                ident = get_effective_code(c) or "(unbenannt)"
-                sig = (round(min(c["w"], c["h"]), 1), round(max(c["w"], c["h"]), 1)) if c["is_vertex"] else ("edge", c["style"].get("strokeWidth", "?"))
-                if sig != dominant:
-                    warnings.append(f"[{c['layer_name']}] {ident} | ({cx:.0f}, {cy:.0f}) | Abweichendes Mass {sig} (Hauptmass: {dominant}).")
-
-    # 4) Systemische 20x20 TF-Kollisionspruefung (max. 1 klickbares Element pro TF)
-    for i in range(len(clickable_points)):
-        l1, id1, x1, y1 = clickable_points[i]
-        for j in range(i + 1, len(clickable_points)):
-            l2, id2, x2, y2 = clickable_points[j]
-            if abs(x1 - x2) < 12.0 and abs(y1 - y2) < 12.0:
-                warnings.append(f"[{l1} / {l2}] {id1} & {id2} | ({x1:.0f}, {y1:.0f}) | Kollision: Zwei klickbare Elemente im selben 20x20 TF.")
-
-    # 5) 0er-Ebenen auf verirrte Objekte & ungueltige bhf pruefen
-    for c in layer_elements["01"]:
-        if c["is_edge"]:
-            cx, cy = get_cell_center(c)
-            warnings.append(f"[{c['layer_name']}] (Linie) | ({cx:.0f}, {cy:.0f}) | Verbindungslinie auf 01_Tischfeld entfernen.")
-
-    for lnum in ("02", "03"):
-        for c in layer_elements[lnum]:
-            cx, cy = get_cell_center(c)
-            if c.get("style", {}).get("opacity") == "0":
-                warnings.append(f"[{c['layer_name']}] (opacity=0) | ({cx:.0f}, {cy:.0f}) | Unsichtbare Hilfsflaeche auf {c['layer_name']} loeschen.")
-            elif lnum == "03" and get_effective_code(c) and not c["label"]:
-                warnings.append(f"[{c['layer_name']}] {get_effective_code(c)} | ({cx:.0f}, {cy:.0f}) | Aktiver Code auf 03_Beschriftung.")
-
-    for lnum in ("04", "05", "06", "07"):
-        for c in layer_elements[lnum]:
-            cx, cy = get_cell_center(c)
-            if c["code"]:
-                warnings.append(f"[{c['layer_name']}] {c['code']} | ({cx:.0f}, {cy:.0f}) | Aktives Objekt liegt auf Bezeichner-Ebene.")
-            elif not c["bhf"] or (bhf_colors and c["bhf"] not in bhf_colors):
-                warnings.append(f"[{c['layer_name']}] {c['label'] or '(leer)'} | ({cx:.0f}, {cy:.0f}) | Ungueltiges bhf='{c['bhf']}'.")
+    for (tx, ty), items in touch_slots.items():
+        if len(items) > 1:
+            desc_list = ", ".join(f"{el} ({ly})" for ly, el in items)
+            warnings.append(f"[Touch-Kollision] TF ({tx:.0f}, {ty:.0f}) | Mehrere klickbare Elemente im selben 20x20-TF: {desc_list}.")
 
     return bhf_colors, sig_imgs, gp_frames, layer_elements, warnings
+
 # ==============================================================================
 # TEIL 3 / 4: SIGNAL-PNG-DREHUNG & SVG-BEARBEITUNG
 # ==============================================================================
 def get_svg_namespaces():
-    svg_ns = ET.parse(SVG_INPUT_FILE).getroot().tag.split("}")[0].lstrip("{")
-    xlink_ns = svg_ns.replace("2000/svg", "1999/xlink")
-    ET.register_namespace("", svg_ns)
-    ET.register_namespace("xlink", xlink_ns)
+    svg_ns = "http://www.w3.org/2000/svg"
+    xlink_ns = "http://www.w3.org/1999/xlink"
+    try:
+        for _, (prefix, uri) in ET.iterparse(SVG_INPUT_FILE, events=["start-ns"]):
+            if prefix == "":
+                svg_ns = uri
+            elif prefix == "xlink":
+                xlink_ns = uri
+    except ET.ParseError:
+        pass
     return svg_ns, xlink_ns
+
+def write_clean_svg(root_elem, out_path, xlink_ns):
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    ET.register_namespace("xlink", xlink_ns)
+    ET.ElementTree(root_elem).write(out_path, encoding="utf-8", xml_declaration=True)
 
 def set_svg_prop(elem, prop, val):
     elem.set(prop, val)
     st = elem.get("style", "")
     if st:
-        st_new = re.sub(rf"(^|;)\s*{prop}\s*:[^;]*", rf"\1 {prop}: {val}", st)
+        st_new = re.sub(rf"(^|;)\s*{prop}\s*:[^;]*", rf" {prop}: {val}", st)
         if f"{prop}:" not in st_new:
             st_new = st_new.rstrip(";") + f"; {prop}: {val};"
         elem.set("style", st_new.strip())
 
-def write_clean_svg(v_root, out_path, xlink_ns):
-    v_root.attrib.pop("content", None)
-    raw = ET.tostring(v_root, encoding="unicode")
-    raw = re.sub(r'xmlns:xlink="[^"]*"', f'xmlns:xlink="{xlink_ns}"', raw)
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write('<?xml version="1.0" encoding="utf-8"?>\n' + raw)
+def build_zonenfeld_svg_group(cobj, bhf_colors, svg_ns):
+    bhf = (cobj["bhf"] or get_effective_code(cobj)[:1]).upper()
+    fill_hex = bhf_colors.get(bhf, "#FFFFFF")
+    rot_deg = get_rotation_deg(cobj["style"])
+    is_vert = (cobj["h"] != cobj["w"] and min(cobj["w"], cobj["h"]) == cobj["w"]) or (rot_deg in (90, 270))
+
+    uw, uh = max(cobj["w"], cobj["h"]), min(cobj["w"], cobj["h"])
+    cx, cy = cobj["x"] + cobj["w"] / 2.0, cobj["y"] + cobj["h"] / 2.0
+    rx, ry = cx - uw / 2.0, cy - uh / 2.0
+
+    g = ET.Element(f"{{{svg_ns}}}g")
+    if is_vert:
+        g.set("transform", f"rotate(270 {cx:.2f} {cy:.2f})")
+
+    rect = ET.SubElement(g, f"{{{svg_ns}}}rect", {
+        "x": f"{rx:.2f}", "y": f"{ry:.2f}",
+        "width": f"{uw:.2f}", "height": f"{uh:.2f}",
+        "fill": fill_hex, "stroke": "#575D5E", "stroke-width": "0.5",
+    })
+    txt = ET.SubElement(g, f"{{{svg_ns}}}text", {
+        "x": f"{cx:.2f}", "y": f"{cy:.2f}",
+        "fill": "#0A0A0A", "font-family": "Helvetica, Arial, sans-serif",
+        "font-size": "6", "font-weight": "bold",
+        "text-anchor": "middle", "dominant-baseline": "central",
+    })
+    txt.text = get_effective_code(cobj)
+    return g
 
 def export_rotated_signals(sig_imgs, used_angles, svg_dir):
-    """Entpackt sig_an / sig_aus PNGs aus 99_Legende und dreht sie verlustfrei in RGBA."""
     created = []
-    if not sig_imgs or not used_angles:
+    if not HAS_PIL:
+        print("[HINWEIS] Pillow (PIL) fehlt -> Signal-PNGs nicht erzeugt. Bitte 'pip install pillow' ausfuehren.")
         return created
-    from io import BytesIO
-    for state_key in ("on", "off"):
-        raw_png = sig_imgs.get(state_key)
-        if not raw_png:
+
+    os.makedirs("temp", exist_ok=True)
+    for state_name in ("aus", "an"):
+        raw = sig_imgs.get(state_name, b"")
+        if not raw:
             continue
-        prefix = "sig_gruen" if state_key == "on" else "sig_rot"
+        tmp_png = os.path.join("temp", f"_sig_base_{state_name}.png")
+        with open(tmp_png, "wb") as f:
+            f.write(raw)
+        base_img = Image.open(tmp_png).convert("RGBA")
+
         for deg in sorted(used_angles):
-            out_name = f"{prefix}_{deg}.png"
-            out_path = os.path.join(svg_dir, out_name)
-            if HAS_PIL:
-                img = Image.open(BytesIO(raw_png)).convert("RGBA")
-                if deg != 0:
-                    img = img.rotate(-deg, expand=True)
-                img.save(out_path, format="PNG")
-            else:
-                with open(out_path, "wb") as f:
-                    f.write(raw_png)
-            created.append(out_path)
+            rot_ccw = (360 - (deg % 360)) % 360
+            out_img = base_img.rotate(rot_ccw, expand=True) if rot_ccw != 0 else base_img
+            out_name = os.path.join(svg_dir, f"signal_{state_name}_{deg}.png")
+            out_img.save(out_name, "PNG")
+            created.append(out_name)
     return created
 
 def export_hw_state_pngs(bhf_colors, svg_dir):
-    """Erzeugt PNG-Overlays fuer Entkuppler (#575D5E) & Melder (mit klarem Kontrast)."""
+    """Erzeugt 1x1-Status-PNGs fuer Entkuppler (off=weiss, on=rot) und Melder (off=grau, on=BHF-Farbe)."""
     created = []
     if not HAS_PIL:
         return created
-    from PIL import ImageDraw
 
-    # 1) Entkuppler (aus = #575D5E mit schwarzem Rand, an = leuchtend gelb)
-    for name, fill_col in (("entk_aus.png", (255, 255, 255, 255)), ("entk_an.png", (255, 214, 0, 255))):
-        p = os.path.join(svg_dir, name)
-        img = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.rectangle([(4, 15), (36, 25)], fill=fill_col, outline=(10, 10, 10, 255), width=2)
-        img.save(p, format="PNG")
-        created.append(p)
+    def hex_to_rgba(h):
+        h = h.lstrip("#")
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), 255)
 
-    # 2) Melderpunkte pro BHF-Farbe
-    for bhf, hex_col in bhf_colors.items():
-        h = hex_col.lstrip("#")
-        rgb = tuple(int(h[i:i+2], 16) for i in (0, 2, 4)) + (255,)
-        p = os.path.join(svg_dir, f"melder_{bhf.lower()}.png")
-        img = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.ellipse([(3, 3), (29, 29)], fill=rgb, outline=(10, 10, 10, 255), width=2)
-        img.save(p, format="PNG")
-        created.append(p)
+    for name, col in (("entkuppler_off.png", "#FFFFFF"), ("entkuppler_on.png", "#FF0000"), ("melder_off.png", "#575D5E")):
+        out_p = os.path.join(svg_dir, name)
+        Image.new("RGBA", (4, 4), hex_to_rgba(col)).save(out_p, "PNG")
+        created.append(out_p)
+
+    for bhf_key, col in bhf_colors.items():
+        out_p = os.path.join(svg_dir, f"melder_on_{bhf_key.lower()}.png")
+        Image.new("RGBA", (4, 4), hex_to_rgba(col)).save(out_p, "PNG")
+        created.append(out_p)
 
     return created
 
-def get_element_bbox(c):
-    if c["is_vertex"] and c["w"] != 0 and c["h"] != 0:
-        return (c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"])
-    if c["points"]:
-        xs = [p[0] for p in c["points"]]
-        ys = [p[1] for p in c["points"]]
-        return (min(xs), min(ys), max(xs), max(ys))
-    return (c["x"], c["y"], c["x"], c["y"])
-
-def collect_descendant_ids(c):
-    ids = {c["id"]}
-    for ch in c.get("children", []):
-        ids.update(collect_descendant_ids(ch))
-    return ids
-
-def build_zonenfeld_svg_group(c, bhf_colors, svg_ns):
-    zid = get_effective_code(c)
-    x, y, w, h = c["x"], c["y"], c["w"], c["h"]
-    rot_deg = get_rotation_deg(c["style"])
-
-    is_vertical = (h != w and min(w, h) == w) or (rot_deg in (90, 270))
-    cx, cy = x + w / 2.0, y + h / 2.0
-    uw, uh = max(w, h), min(w, h)
-    ux, uy = cx - uw / 2.0, cy - uh / 2.0
-
-    g = ET.Element(f"{{{svg_ns}}}g")
-    if is_vertical:
-        g.set("transform", f"rotate(-90 {cx:.2f} {cy:.2f})")
-
-    bhf_code = zid[1] if len(zid) not in (0, 1) else ""
-    bez_fill = bhf_colors.get(bhf_code, "#E0E0E0")
-    bez_text = zid[2:] if len(zid) not in (0, 1, 2) else zid
-
-    bez_w = uh
-    txt_w = max(4.0, uw - bez_w)
-    font_sz = f"{uh * 0.72:.1f}"
-
-    ET.SubElement(g, f"{{{svg_ns}}}rect", {
-        "x": f"{ux:.2f}", "y": f"{uy:.2f}", "width": f"{bez_w:.2f}", "height": f"{uh:.2f}",
-        "fill": bez_fill, "stroke": "#0A0A0A", "stroke-width": "0.3",
-    })
-    t = ET.SubElement(g, f"{{{svg_ns}}}text", {
-        "x": f"{ux + bez_w / 2:.2f}", "y": f"{uy + uh / 2 + uh * 0.25:.2f}",
-        "font-family": "Arial, Helvetica, sans-serif", "font-size": font_sz, "font-weight": "bold",
-        "fill": "#0A0A0A", "text-anchor": "middle",
-    })
-    t.text = bez_text
-
-    ET.SubElement(g, f"{{{svg_ns}}}rect", {
-        "x": f"{ux + bez_w:.2f}", "y": f"{uy:.2f}", "width": f"{txt_w:.2f}", "height": f"{uh:.2f}",
-        "fill": "#FFFFFF", "stroke": "#0A0A0A", "stroke-width": "0.3",
-    })
-    return g
 # ==============================================================================
 # TEIL 4A / 4: HOME ASSISTANT YAML-BUILDER
 # ==============================================================================
 def build_yaml_header():
     return [
-        "kiosk_mode:",
-        "  entity_settings:",
-        "    - entity:",
-        "        input_boolean.kiosk_mode: 'on'",
-        "      hide_header: true",
-        "      hide_sidebar: true",
-        "",
-        "button_card_templates:",
-        "  zf_tpl:",
-        "    show_icon: false",
-        "    show_name: false",
-        "    show_state: false",
-        "    show_label: true",
-        "    triggers_update:",
-        "      - input_select.gleisplan_modus",
-        "    tap_action: { action: none }",
-        "    label: >-",
-        "      [[[",
-        "        const mod = states['input_select.gleisplan_modus'] ? states['input_select.gleisplan_modus'].state : 'Live';",
-        "        if (mod === 'Check_ID') return entity && entity.attributes && entity.attributes.friendly_name ? entity.attributes.friendly_name : '';",
-        "        return entity && entity.attributes && entity.attributes.anzeige ? entity.attributes.anzeige : (entity ? entity.state : '');",
-        "      ]]]",
-        "    styles:",
-        "      grid: [ grid-template-areas: '\"l\"', grid-template-columns: 1fr, grid-template-rows: 1fr, width: 100%, height: 100% ]",
-        "      card: [ background: 'rgba(255,255,255,0.01)', box-shadow: none, box-sizing: border-box, padding: '0 0 0 20%', margin: 0, width: 100%, height: 100%, min-width: 100%, min-height: 100%, cursor: pointer ]",
-        "      label: [ font-size: 0.88vw, line-height: 1, font-weight: bold, color: '#0A0A0A', font-family: 'Consolas, monospace', padding: 0, margin: 0, align-self: center, justify-self: center ]",
-        "  schalt_tpl:",
-        "    show_icon: false",
-        "    show_name: false",
-        "    show_state: false",
-        "    styles:",
-        "      card: [ background: 'rgba(255,255,255,0.005)', box-shadow: none, padding: 0, width: 100%, height: 100%, cursor: pointer ]",
-        "      ripple: [ color: '#FF9800' ]",
-        "",
-        "title: Gleisplan",
+        "# Automatisch generiert aus Gleisplan.drawio (Single Source of Truth)",
         "views:",
     ]
 
-def build_view_yaml(gp_name, gp_title, version_ts, overlay_elements):
+def build_view_yaml(gp_name, title, version_ts, overlay_elements):
     slug_map = {"B": "gbf", "G": "gbf", "H": "hbf", "Z": "zeb", "S": "sbf", "R": "rbf", "A": "rbf"}
     lines = [
-        f"  - title: {gp_title}",
+        f"  - title: {title}",
         f"    path: {gp_name}",
         "    panel: true",
         "    cards:",
         "      - type: picture-elements",
         f"        image: /local/Gleise/{gp_name}.svg?v={version_ts}",
         "        elements:",
-        "          - type: state-icon",
-        "            title: Gleisplan-Modus",
-        "            entity: input_select.gleisplan_modus",
-        "            style: { left: 1.0%, top: 2.0%, --mdc-icon-size: 1.5vw }",
-        "            tap_action: { action: call-service, service: input_select.select_next, target: { entity_id: input_select.gleisplan_modus } }",
-        "          - type: state-icon",
-        "            title: Kiosk-Mode",
-        "            entity: input_boolean.kiosk_mode",
-        "            style: { left: 98.0%, top: 3.5%, --mdc-icon-size: 1.5vw }",
-        "            tap_action: { action: toggle }",
     ]
 
-    n_kette = len(ZUGLAUF_KETTE)
     for ov in overlay_elements:
         if ov["type"] == "link":
-            ziel_path = BHF_ZU_UGP.get(ov["ziel"], "gp_all")
+            if ov["is_all"]:
+                target_ugp = BHF_ZU_UGP.get(ov["ziel"], "gp_beb")
+                nav_path = f"/lovelace/{target_ugp}"
+            else:
+                nav_path = "/lovelace/gp_all"
             lines.extend([
                 "          - type: icon",
-                "            icon: mdi:arrow-right-bold-circle-outline",
+                "            icon: mdi:arrow-decision",
                 f"            title: {ov['id']}",
                 f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['tw']:.2f}%, height: {ov['th']:.2f}%, opacity: 0.01 }}",
-                f"            tap_action: {{ action: navigate, navigation_path: /gleisplan-svg/{ziel_path} }}",
+                f"            tap_action: {{ action: navigate, navigation_path: {nav_path} }}",
             ])
-            if not ov["is_all"] and ov["start"] in ZUGLAUF_KETTE and ov["ziel"] in ZUGLAUF_KETTE:
-                i_s = ZUGLAUF_KETTE.index(ov["start"])
-                i_z = ZUGLAUF_KETTE.index(ov["ziel"])
-                step = 1 if i_z > i_s else -1
-                idx_2 = i_s + 2 * step
-                if 0 <= idx_2 < n_kette:
-                    p2 = BHF_ZU_UGP[ZUGLAUF_KETTE[idx_2]]
-                    idx_3 = i_s + 3 * step
-                    p3 = BHF_ZU_UGP[ZUGLAUF_KETTE[idx_3]] if 0 <= idx_3 < n_kette else p2
-                    lines.append(f"            hold_action: {{ action: navigate, navigation_path: /gleisplan-svg/{p2} }}")
-                    lines.append(f"            double_tap_action: {{ action: navigate, navigation_path: /gleisplan-svg/{p3} }}")
 
         elif ov["type"] == "zf":
-            rot_css = ", transform: 'translate(-50%, -50%) rotate(-90deg)'" if ov.get("vertical") else ""
-            zid_up = ov["id"].upper()
-            hit_w = ov.get("hit_w_pct", ov["w_pct"])
-            hit_h = ov.get("hit_h_pct", ov["h_pct"])
+            zf_lower = ov["id"].lower()
+            rot_css = " transform: translate(-50%, -50%) rotate(-90deg);" if ov["vertical"] else ""
             lines.extend([
-                "          - type: custom:button-card",
-                "            template: zf_tpl",
-                f"            entity: sensor.zone_{ov['id'].lower()}",
-                f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['w_pct']:.2f}%, height: {ov['h_pct']:.2f}%, pointer-events: none{rot_css} }}",
+                "          - type: state-label",
+                f"            entity: sensor.zf_{zf_lower}",
+                f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['w_pct']:.2f}%, height: {ov['h_pct']:.2f}%, font-size: 9px, font-weight: bold, color: '#0A0A0A', text-align: center, pointer-events: none,{rot_css} }}",
                 "          - type: icon",
-                "            icon: mdi:gesture-tap",
-                f"            title: {zid_up}",
-                f"            entity: sensor.zone_{ov['id'].lower()}",
-                f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {hit_w:.2f}%, height: {hit_h:.2f}%, opacity: 0.01 }}",
-                f"            tap_action: {{ action: call-service, service: script.fl_zone_action, service_data: {{ zone: '{zid_up}', modus: 'tap' }} }}",
-                f"            hold_action: {{ action: call-service, service: script.fl_zone_action, service_data: {{ zone: '{zid_up}', modus: 'hold' }} }}",
-            ])
-
-        elif ov["type"] == "melder":
-            slug = slug_map.get(ov["id"][1:2], "gbf")
-            bhf_low = ov["id"][1:2].lower()
-            ent_id = f"number.gleise_{slug}_melder_{ov['id'].lower()}"
-            lines.extend([
-                "          - type: image",
-                f"            entity: {ent_id}",
-                f"            image: /local/Gleise/melder_{bhf_low}.png?v={version_ts}",
-                "            state_filter:",
-                "              unavailable: grayscale(100%) brightness(55%)",
-                "              unknown: grayscale(100%) brightness(55%)",
-                f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['w_pct']:.2f}%, height: {ov['h_pct']:.2f}%, pointer-events: none }}",
+                "            icon: mdi:square-outline",
+                f"            title: {ov['id']}",
+                f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['hit_w_pct']:.2f}%, height: {ov['hit_h_pct']:.2f}%, opacity: 0.01 }}",
+                f"            tap_action: {{ action: call-service, service: script.fl_zone_action, service_data: {{ zone: '{ov['id']}', mode: 'click' }} }}",
+                f"            hold_action: {{ action: call-service, service: script.fl_zone_action, service_data: {{ zone: '{ov['id']}', mode: 'hold' }} }}",
             ])
 
         elif ov["type"] in ("signal", "weiche", "entkuppler"):
             slug = slug_map.get(ov["id"][1:2], "gbf")
-            ent_id = f"switch.gleise_{slug}_{ov['id'].lower()}"
-
+            hw_code = ("W" + ov["id"][1:]) if (ov["type"] == "weiche" and ov["id"].upper().startswith("X")) else ov["id"]
+            ent_id = f"switch.gleise_{slug}_{hw_code.lower()}"
             if ov["type"] == "signal":
-                deg = ov["rot"]
                 lines.extend([
                     "          - type: image",
                     f"            entity: {ent_id}",
-                    f"            image: /local/Gleise/sig_rot_{deg}.png?v={version_ts}",
+                    f"            image: /local/Gleise/signal_aus_{ov['rot']}.png?v={version_ts}",
                     "            state_image:",
-                    f"              'off': /local/Gleise/sig_rot_{deg}.png?v={version_ts}",
-                    f"              'on': /local/Gleise/sig_gruen_{deg}.png?v={version_ts}",
-                    "            state_filter:",
-                    "              unavailable: grayscale(100%) brightness(55%)",
-                    "              unknown: grayscale(100%) brightness(55%)",
+                    f"              'on': /local/Gleise/signal_an_{ov['rot']}.png?v={version_ts}",
+                    f"              'off': /local/Gleise/signal_aus_{ov['rot']}.png?v={version_ts}",
                     f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['w_pct']:.2f}%, height: {ov['h_pct']:.2f}%, pointer-events: none }}",
                 ])
-
-            elif ov["type"] == "entkuppler":
-                rot_css = f", transform: 'translate(-50%, -50%) rotate({ov['rot']}deg)'" if ov.get("rot") else ""
-                lines.extend([
-                    "          - type: image",
-                    f"            entity: {ent_id}",
-                    f"            image: /local/Gleise/entk_aus.png?v={version_ts}",
-                    "            state_image:",
-                    f"              'off': /local/Gleise/entk_aus.png?v={version_ts}",
-                    f"              'on': /local/Gleise/entk_an.png?v={version_ts}",
-                    "            state_filter:",
-                    "              unavailable: grayscale(100%) brightness(55%)",
-                    "              unknown: grayscale(100%) brightness(55%)",
-                    f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['w_pct']:.2f}%, height: {ov['h_pct']:.2f}%, pointer-events: none{rot_css} }}",
-                ])
-
             elif ov["type"] == "weiche":
                 wid = ov["id"].lower()
                 lines.extend([
@@ -672,16 +513,21 @@ def build_view_yaml(gp_name, gp_title, version_ts, overlay_elements):
                     f"            entity: {ent_id}",
                     f"            image: /local/Gleise/weiche_{wid}_off.svg?v={version_ts}",
                     "            state_image:",
-                    f"              'off': /local/Gleise/weiche_{wid}_off.svg?v={version_ts}",
                     f"              'on': /local/Gleise/weiche_{wid}_on.svg?v={version_ts}",
-                    "            state_filter:",
-                    "              'on': none",
-                    "              'off': none",
-                    "              unavailable: grayscale(100%) brightness(55%)",
-                    "              unknown: grayscale(100%) brightness(55%)",
+                    f"              'off': /local/Gleise/weiche_{wid}_off.svg?v={version_ts}",
                     f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['w_pct']:.2f}%, height: {ov['h_pct']:.2f}%, pointer-events: none }}",
                 ])
-
+            elif ov["type"] == "entkuppler":
+                rot_css = f" transform: translate(-50%, -50%) rotate({ov['rot']}deg);" if ov["rot"] else ""
+                lines.extend([
+                    "          - type: image",
+                    f"            entity: {ent_id}",
+                    f"            image: /local/Gleise/entkuppler_off.png?v={version_ts}",
+                    "            state_image:",
+                    f"              'on': /local/Gleise/entkuppler_on.png?v={version_ts}",
+                    f"              'off': /local/Gleise/entkuppler_off.png?v={version_ts}",
+                    f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['w_pct']:.2f}%, height: {ov['h_pct']:.2f}%, pointer-events: none,{rot_css} }}",
+                ])
             b_left = ov.get("btn_left", ov["left"])
             b_top = ov.get("btn_top", ov["top"])
             lines.extend([
@@ -690,19 +536,47 @@ def build_view_yaml(gp_name, gp_title, version_ts, overlay_elements):
                 f"            title: {ov['id']}",
                 f"            entity: {ent_id}",
                 f"            style: {{ left: {b_left:.2f}%, top: {b_top:.2f}%, width: {ov['tw']:.2f}%, height: {ov['th']:.2f}%, opacity: 0.01 }}",
-                f"            tap_action: {{ action: call-service, service: script.gleisplan_action, service_data: {{ code: '{ov['id'].upper()}', action: 'toggle' }} }}",
+                f"            tap_action: {{ action: call-service, service: script.gleisplan_action, service_data: {{ code: '{hw_code.upper()}', action: 'toggle' }} }}",
             ])
+
+        elif ov["type"] == "melder":
+            bhf_char = ov["id"][1:2].upper()
+            slug = slug_map.get(bhf_char, "gbf")
+            ent_id = f"binary_sensor.gleise_{slug}_{ov['id'].lower()}"
+            lines.extend([
+                "          - type: image",
+                f"            entity: {ent_id}",
+                f"            image: /local/Gleise/melder_off.png?v={version_ts}",
+                "            state_image:",
+                f"              'on': /local/Gleise/melder_on_{bhf_char.lower()}.png?v={version_ts}",
+                f"              'off': /local/Gleise/melder_off.png?v={version_ts}",
+                f"            style: {{ left: {ov['left']:.2f}%, top: {ov['top']:.2f}%, width: {ov['w_pct']:.2f}%, height: {ov['h_pct']:.2f}%, border-radius: 50%, pointer-events: none }}",
+            ])
+
     return lines
 
 # ==============================================================================
 # TEIL 4B / 4: SVG/YAML-EXPORT-LOOP & SCHLUSS-KLAMMER
 # ==============================================================================
+def _norm_color(val):
+    if not val or val == "none":
+        return ""
+    m = re.search(r"#[0-9a-fA-F]{6}", val)
+    if m:
+        return m.group(0).upper()
+    m_rgb = re.search(r"rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", val, re.I)
+    if m_rgb:
+        r, g, b = int(m_rgb.group(1)), int(m_rgb.group(2)), int(m_rgb.group(3))
+        return f"#{r:02X}{g:02X}{b:02X}"
+    return ""
+
 def export_single_weiche_svgs(c, dx, dy, svg_ns, xlink_ns, svg_dir):
     """Erzeugt weiche_<id>_on.svg (Abzweig = draw.io Original) und weiche_<id>_off.svg (Gerade = Farben getauscht)."""
     ident = get_effective_code(c).lower()
     x1, y1, x2, y2 = get_element_bbox(c)
-    w, h = max(4.0, x2 - x1), max(4.0, y2 - y1)
-    vx, vy = x1 + dx, y1 + dy
+    pad = WEICHE_PAD_PT
+    w, h = max(4.0, x2 - x1) + 2.0 * pad, max(4.0, y2 - y1) + 2.0 * pad
+    vx, vy = x1 + dx - pad, y1 + dy - pad
 
     created = []
     for state_name in ("off", "on"):
@@ -712,6 +586,10 @@ def export_single_weiche_svgs(c, dx, dy, svg_ns, xlink_ns, svg_dir):
         w_root.set("width", f"{w:.2f}pt")
         w_root.set("height", f"{h:.2f}pt")
         w_root.set("style", "background-color: transparent;")
+
+        for bg_rect in list(w_root.findall(f"./{{{svg_ns}}}rect")):
+            if bg_rect.get("width") == "100%" and bg_rect.get("height") == "100%":
+                w_root.remove(bg_rect)
 
         keep_ids = collect_descendant_ids(c)
         parent_map = {child: parent for parent in w_root.iter() for child in parent}
@@ -725,19 +603,35 @@ def export_single_weiche_svgs(c, dx, dy, svg_ns, xlink_ns, svg_dir):
 
         for g in list(w_root.findall(f".//{{{svg_ns}}}g[@data-cell-id]")):
             cid = g.attrib["data-cell-id"]
+            if cid in ("0", "1"):
+                continue
             if cid not in keep_ids and parent_map.get(g) is not None:
                 parent_map[g].remove(g)
-                continue
-            if state_name == "off" and cid in keep_ids:
-                for shp in [g] + list(g.iter()):
-                    cur_fill = extract_hex_color(shp.get("fill") or "", "")
-                    if not cur_fill:
-                        m = re.search(r"fill\s*:\s*(#[0-9a-fA-F]{6})", shp.get("style", ""))
-                        cur_fill = m.group(1).upper() if m else ""
-                    if cur_fill == WEICHE_AKTIV_FARBE:
-                        set_svg_prop(shp, "fill", WEICHE_RUHE_FARBE)
-                    elif cur_fill == WEICHE_RUHE_FARBE:
-                        set_svg_prop(shp, "fill", WEICHE_AKTIV_FARBE)
+
+        if state_name == "off":
+            for shp in w_root.iter():
+                if not shp.tag.endswith("path"):
+                    continue
+                for prop in ("fill", "stroke"):
+                    cur_col = _norm_color(shp.get(prop) or "")
+                    if not cur_col:
+                        m = re.search(rf"{prop}\s*:\s*([^;]+)", shp.get("style", ""))
+                        cur_col = _norm_color(m.group(1)) if m else ""
+                    if cur_col == WEICHE_AKTIV_FARBE:
+                        set_svg_prop(shp, prop, WEICHE_RUHE_FARBE)
+                    elif cur_col == WEICHE_RUHE_FARBE:
+                        set_svg_prop(shp, prop, WEICHE_AKTIV_FARBE)
+
+            grp_g = w_root.find(f".//{{{svg_ns}}}g[@data-cell-id='{c['id']}']")
+            if grp_g is not None:
+                yellow_sub = []
+                for sub in list(grp_g):
+                    sub_xml = ET.tostring(sub, encoding="unicode").upper()
+                    if "#FFFF00" in sub_xml or "RGB(255, 255, 0)" in sub_xml:
+                        yellow_sub.append(sub)
+                for sub in yellow_sub:
+                    grp_g.remove(sub)
+                    grp_g.append(sub)
 
         out_path = os.path.join(svg_dir, f"weiche_{ident}_{state_name}.svg")
         write_clean_svg(w_root, out_path, xlink_ns)
@@ -874,8 +768,8 @@ def build_all_outputs(layers, all_cells, bhf_colors, sig_imgs, gp_frames, svg_di
                         "type": "weiche", "id": ident,
                         "left": left_pct, "top": top_pct,
                         "btn_left": tf_left_pct, "btn_top": tf_top_pct,
-                        "w_pct": ((x2 - x1) / target_w) * 100.0,
-                        "h_pct": ((y2 - y1) / target_h) * 100.0,
+                        "w_pct": (((x2 - x1) + 2.0 * WEICHE_PAD_PT) / target_w) * 100.0,
+                        "h_pct": (((y2 - y1) + 2.0 * WEICHE_PAD_PT) / target_h) * 100.0,
                         "tw": tw_pct, "th": th_pct,
                     })
 
